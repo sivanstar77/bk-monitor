@@ -90,6 +90,7 @@ export enum EColumn {
   additionalTags = 'additionalTags',
   alertSeverity = 'alertSeverity',
   conditions = 'conditions',
+  dispatchProcess = 'dispatchProcess',
   isEnabled = 'isEnabled',
   levelTag = 'levelTag',
   noticeProgress = 'noticeProgress',
@@ -98,6 +99,30 @@ export enum EColumn {
   // notice = 'notice',
   upgradeConfig = 'upgradeConfig',
   userGroups = 'userGroups',
+}
+
+export interface IDispatchConfigFormValue {
+  aiAnalysisEnabled: boolean;
+  aiAnalysisExplicit: boolean;
+  aiAnalysisUserGroups: number[];
+  noiseEnabled: boolean;
+  noiseRemark: string;
+}
+
+export function getDispatchConfigSnapshot(row: {
+  aiAnalysisEnabled: boolean;
+  aiAnalysisExplicit: boolean;
+  aiAnalysisUserGroups: number[];
+  noiseEnabled: boolean;
+  noiseRemark: string;
+}): IDispatchConfigFormValue {
+  return {
+    aiAnalysisEnabled: !!row.aiAnalysisEnabled,
+    aiAnalysisExplicit: !!row.aiAnalysisExplicit,
+    aiAnalysisUserGroups: [...(row.aiAnalysisUserGroups || [])],
+    noiseEnabled: !!row.noiseEnabled,
+    noiseRemark: (row.noiseRemark || '').trim(),
+  };
 }
 
 export interface ICondtionItem {
@@ -177,6 +202,7 @@ export class RuleData {
     actionId: false,
     additionalTags: false,
     alertSeverity: false,
+    dispatchProcess: false,
   }; // 套餐id
   copyId = null; // 等级调整
   id = 0; // 追加标签
@@ -194,6 +220,15 @@ export class RuleData {
     upgradeInterval: undefined, // 时长
   };
   userGroups = [];
+  aiAnalysisEnabled = false;
+  aiAnalysisExplicit = false;
+  aiAnalysisUserGroups: number[] = [];
+  noiseEnabled = false;
+  noiseRemark = '';
+  /** 接口是否携带过 dispatch_config 字段 */
+  dispatchConfigFromApi = false;
+  /** 用户是否编辑过 dispatch 扩展配置 */
+  dispatchConfigTouched = false;
   validateTips = {
     userGroups: '',
     additionalTags: '',
@@ -241,6 +276,28 @@ export class RuleData {
         }
       }
     });
+    if (data && Object.prototype.hasOwnProperty.call(data, 'dispatchConfig')) {
+      this.parseDispatchConfig(data.dispatchConfig);
+      this.dispatchConfigFromApi = true;
+    }
+  }
+
+  get isNoiseOnlyRule() {
+    return this.noiseEnabled;
+  }
+
+  get isAiOnlyRule() {
+    return (
+      this.aiAnalysisEnabled &&
+      !this.noiseEnabled &&
+      !this.upgradeConfig.noticeIsEnabled &&
+      !this.upgradeConfig.isEnabled &&
+      !this.actionId
+    );
+  }
+
+  get allowsEmptyRuleUserGroups() {
+    return this.isNoiseOnlyRule || this.isAiOnlyRule;
   }
 
   /* 是否为初始状态 */
@@ -252,7 +309,8 @@ export class RuleData {
       this.config.conditions ||
       this.config.actionId ||
       this.config.additionalTags ||
-      this.config.alertSeverity
+      this.config.alertSeverity ||
+      this.config.dispatchProcess
     );
   }
 
@@ -266,6 +324,8 @@ export class RuleData {
       !this.actionId &&
       !this.alertSeverity &&
       !this.additionalTags.length &&
+      !this.aiAnalysisEnabled &&
+      !this.noiseEnabled &&
       this.isEnabled
     );
   }
@@ -282,46 +342,162 @@ export class RuleData {
   /* 调试前校验一次（告警组与匹配规则） */
   debugVerificatory() {
     if (!this.isNullData) {
-      this.verificatory.userGroups = !this.userGroups.length;
+      this.verificatory.userGroups = !this.allowsEmptyRuleUserGroups && !this.userGroups.length;
       this.verificatory.conditions = !this.conditions.length;
       return this.verificatory.userGroups || this.verificatory.conditions;
     }
     return false;
   }
 
+  parseDispatchConfig(cfg: Record<string, any> | null) {
+    if (cfg == null) {
+      this.aiAnalysisEnabled = false;
+      this.aiAnalysisExplicit = false;
+      this.aiAnalysisUserGroups = [];
+      this.noiseEnabled = false;
+      this.noiseRemark = '';
+      return;
+    }
+    const aiAnalysis = cfg.aiAnalysis;
+    if (aiAnalysis === null || aiAnalysis === undefined) {
+      this.aiAnalysisEnabled = false;
+      this.aiAnalysisExplicit = false;
+      this.aiAnalysisUserGroups = [];
+    } else {
+      this.aiAnalysisEnabled = true;
+      if (Object.prototype.hasOwnProperty.call(aiAnalysis, 'userGroups')) {
+        this.aiAnalysisExplicit = true;
+        this.aiAnalysisUserGroups = [...(aiAnalysis.userGroups || [])];
+      } else {
+        this.aiAnalysisExplicit = false;
+        this.aiAnalysisUserGroups = [];
+      }
+    }
+    this.noiseEnabled = !!cfg.noise;
+    this.noiseRemark = cfg.noiseRemark || '';
+  }
+
+  buildDispatchConfigPayload() {
+    const remark = this.noiseRemark.trim();
+    return {
+      ai_analysis: this.aiAnalysisEnabled
+        ? this.aiAnalysisExplicit
+          ? { user_groups: this.aiAnalysisUserGroups }
+          : {}
+        : null,
+      noise: !!this.noiseEnabled,
+      ...(this.noiseEnabled && remark ? { noise_remark: remark } : {}),
+    };
+  }
+
+  shouldIncludeDispatchConfigInSubmit() {
+    if (this.dispatchConfigTouched || this.addId || this.copyId) {
+      return true;
+    }
+    return this.aiAnalysisEnabled || this.noiseEnabled;
+  }
+
+  prepareSubmitDispatchExclusion() {
+    if (!this.noiseEnabled && !this.aiAnalysisEnabled) {
+      return;
+    }
+    if (this.noiseEnabled) {
+      this.aiAnalysisEnabled = false;
+      this.aiAnalysisExplicit = false;
+      this.aiAnalysisUserGroups = [];
+      this.upgradeConfig = {
+        ...this.upgradeConfig,
+        noticeIsEnabled: false,
+        isEnabled: false,
+        userGroups: [],
+        upgradeInterval: undefined,
+      };
+      this.actionId = undefined;
+      this.actions = this.actions.filter(item => item.actionType === 'notice');
+      this.setActions(this.upgradeConfig, 'notice');
+    }
+    if (this.aiAnalysisEnabled) {
+      this.noiseEnabled = false;
+      this.noiseRemark = '';
+    }
+  }
+
+  applyDispatchConfigForm(value: IDispatchConfigFormValue) {
+    this.dispatchConfigTouched = true;
+    if (value.noiseEnabled) {
+      this.aiAnalysisEnabled = false;
+      this.aiAnalysisExplicit = false;
+      this.aiAnalysisUserGroups = [];
+      this.upgradeConfig = {
+        ...this.upgradeConfig,
+        noticeIsEnabled: false,
+        isEnabled: false,
+        userGroups: [],
+        upgradeInterval: undefined,
+      };
+      this.actionId = undefined;
+      this.actions = this.actions.filter(item => item.actionType !== 'itsm');
+      this.setActions(this.upgradeConfig, 'notice');
+      this.noiseEnabled = true;
+      this.noiseRemark = value.noiseRemark || '';
+      return;
+    }
+    this.noiseEnabled = false;
+    this.noiseRemark = '';
+    this.aiAnalysisEnabled = !!value.aiAnalysisEnabled;
+    if (this.aiAnalysisEnabled) {
+      this.aiAnalysisExplicit = !!value.aiAnalysisExplicit;
+      this.aiAnalysisUserGroups = value.aiAnalysisExplicit ? [...(value.aiAnalysisUserGroups || [])] : [];
+    } else {
+      this.aiAnalysisExplicit = false;
+      this.aiAnalysisUserGroups = [];
+    }
+  }
+
   /* 传给后台的参数  */
   getSubmitParams(params = {}) {
-    return {
+    this.prepareSubmitDispatchExclusion();
+    const emptyDispatchTargets = this.isNoiseOnlyRule || this.isAiOnlyRule;
+    const submitParams: Record<string, any> = {
       ...params,
       id: this.id || undefined,
-      user_groups: this.userGroups,
+      user_groups: emptyDispatchTargets ? [] : this.userGroups,
       conditions: this.conditions,
-      actions: this.actions
-        .map(a => {
-          if (a.actionType === 'notice') {
-            return {
-              action_type: a.actionType,
-              is_enabled: a.isEnabled,
-              upgrade_config: {
-                is_enabled: !!a.upgradeConfig?.isEnabled,
-                user_groups: a.upgradeConfig?.userGroups || [],
-                upgrade_interval: +(a.upgradeConfig?.upgradeInterval || 0),
-              },
-            };
-          }
-          return {
-            action_type: a.actionType,
-            action_id: a.actionId,
-          };
-        })
-        .filter(item => !(item.action_type === 'itsm' && !item.action_id)),
+      actions: emptyDispatchTargets
+        ? []
+        : this.actions
+            .map(a => {
+              if (a.actionType === 'notice') {
+                return {
+                  action_type: a.actionType,
+                  is_enabled: a.isEnabled,
+                  upgrade_config: {
+                    is_enabled: !!a.upgradeConfig?.isEnabled,
+                    user_groups: a.upgradeConfig?.userGroups || [],
+                    upgrade_interval: +(a.upgradeConfig?.upgradeInterval || 0),
+                  },
+                };
+              }
+              return {
+                action_type: a.actionType,
+                action_id: a.actionId,
+              };
+            })
+            .filter(item => !(item.action_type === 'itsm' && !item.action_id)),
       alert_severity: this.alertSeverity,
       additional_tags: this.additionalTags.map(item => ({ key: item.key, value: item.value })),
       is_enabled: this.isEnabled,
     };
+    if (this.shouldIncludeDispatchConfigInSubmit()) {
+      submitParams.dispatch_config = this.buildDispatchConfigPayload();
+    }
+    return submitParams;
   }
 
   setActions(value, actionType: 'itsm' | 'notice') {
+    if (this.noiseEnabled) {
+      return;
+    }
     if (actionType === 'notice') {
       const index = this.actions.findIndex(item => item.actionType === 'notice');
       index > -1

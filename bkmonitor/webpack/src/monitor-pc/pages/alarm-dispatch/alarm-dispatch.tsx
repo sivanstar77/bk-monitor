@@ -807,6 +807,7 @@ export default class AlarmDispatch extends tsc<object> {
                                     actions={row.actions}
                                     alarmGroupList={this.alarmGroupList}
                                     detailData={this.detailData}
+                                    dispatchConfig={row.dispatch_config}
                                     processPackage={this.processPackage}
                                     showAlarmGroup={this.handleSelcetAlarmGroup}
                                     showDetail={this.handleShowDetail}

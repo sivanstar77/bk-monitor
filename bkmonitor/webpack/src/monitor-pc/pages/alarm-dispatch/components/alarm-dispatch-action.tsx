@@ -31,6 +31,7 @@ const AlarmDispatchAction = ctx => {
     props: {
       actions = [],
       alarmGroupList = [],
+      dispatchConfig = null,
       showAlarmGroup = () => {},
       showDetail = () => {},
       processPackage = [],
@@ -43,6 +44,11 @@ const AlarmDispatchAction = ctx => {
 
   const noticeConfig = actions.find(item => item.action_type === 'notice') || {};
   const processConfig = actions.find(item => item.action_type === 'itsm') || {};
+  const dispatchCfg = dispatchConfig || {};
+  const aiAnalysis = dispatchCfg.ai_analysis;
+  const aiEnabled = aiAnalysis !== null && aiAnalysis !== undefined;
+  const noiseEnabled = !!dispatchCfg.noise;
+  const aiGroups = aiAnalysis?.user_groups || [];
 
   const userTypeMap = {
     main: i18n.t('负责人'),
@@ -54,9 +60,51 @@ const AlarmDispatchAction = ctx => {
   const getProcessPackageName = (id: number) => processPackage.find(item => item.id === id)?.name || id;
   return (
     <div class='alarm-dispatch-action'>
+      {noiseEnabled && (
+        <div class='action-row'>
+          <span>{i18n.t('噪声')} : </span>
+          <span>
+            {i18n.t('已开启')}
+            {dispatchCfg.noise_remark ? (
+              <span
+                class='noise-remark'
+                v-bk-overflow-tips
+              >
+                {`（${dispatchCfg.noise_remark}）`}
+              </span>
+            ) : null}
+          </span>
+        </div>
+      )}
+      {aiEnabled && !noiseEnabled && (
+        <div class='action-row'>
+          <span>{i18n.t('AI 分析')} : </span>
+          {aiGroups.length ? (
+            <span>
+              {aiGroups.map((item, index) => (
+                <span key={item}>
+                  <span
+                    class='package'
+                    onClick={() => {
+                      showAlarmGroup(item);
+                    }}
+                  >
+                    {getAlarmGroupNames(item)}
+                  </span>
+                  {aiGroups.length - 1 !== index && <span> , </span>}
+                </span>
+              ))}
+            </span>
+          ) : (
+            <span>{i18n.t('按告警分派通知逻辑处理')}</span>
+          )}
+        </div>
+      )}
       <div class='action-row'>
         <span>{i18n.t(noticeConfig?.upgrade_config?.is_enabled ? '通知升级' : '通知')} : </span>
-        {noticeConfig?.is_enabled ? (
+        {noiseEnabled ? (
+          <span>{i18n.t('关闭通知')}</span>
+        ) : noticeConfig?.is_enabled ? (
           <span>
             {noticeConfig?.upgrade_config?.is_enabled ? (
               <span>
@@ -86,7 +134,9 @@ const AlarmDispatchAction = ctx => {
       </div>
       <div class='action-row'>
         <span>{i18n.t('流程服务')} : </span>
-        {processConfig.action_id ? (
+        {noiseEnabled ? (
+          <span>{i18n.t('未配置')}</span>
+        ) : processConfig.action_id ? (
           <span
             class='package'
             onClick={() => showDetail(processConfig.action_id)}

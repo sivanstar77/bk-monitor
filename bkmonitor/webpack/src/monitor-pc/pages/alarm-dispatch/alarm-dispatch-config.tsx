@@ -42,7 +42,17 @@ import AlarmBatchEdit from './components/alarm-batch-edit';
 import AlarmGroupSelect from './components/alarm-group-select';
 import CommonCondition from './components/common-condition-new';
 import DebuggingResult, { type IRuleGroupsDataItem } from './components/debugging-result';
-import { type ActionType, type ICondtionItem, deepCompare, EColumn, LEVELLIST, RuleData } from './typing';
+import DispatchConfigEdit from './components/dispatch-config-edit';
+import {
+  type ActionType,
+  type ICondtionItem,
+  type IDispatchConfigFormValue,
+  deepCompare,
+  EColumn,
+  getDispatchConfigSnapshot,
+  LEVELLIST,
+  RuleData,
+} from './typing';
 import {
   type ISpecialOptions,
   type TGroupKeys,
@@ -82,7 +92,7 @@ const hasBatchColumn = [
   EColumn.isEnabled,
 ];
 
-type FiledType = 'alertSeveritySingle' | 'name' | 'notice' | 'priority' | EColumn;
+type FiledType = 'alertSeveritySingle' | 'dispatchProcess' | 'name' | 'notice' | 'priority' | EColumn;
 
 interface ITableColumn {
   class?: string;
@@ -256,6 +266,8 @@ export default class AlarmDispatchConfig extends tsc<object> {
     const fieldList = ['userGroups', 'conditions', 'actions', 'alertSeverity', 'additionalTags', 'isEnabled'];
     const newRleData = {};
     const newItem = {};
+    newRleData.dispatchProcess = getDispatchConfigSnapshot(data1);
+    newItem.dispatchProcess = getDispatchConfigSnapshot(data2);
     fieldList.forEach(field => {
       if (field === 'additionalTags') {
         newRleData[field] = data1[field].map(tag => ({ key: tag.key, value: tag.value }));
@@ -416,6 +428,7 @@ export default class AlarmDispatchConfig extends tsc<object> {
     const enableDom = () => <div class='table-column-item'>{this.$t('状态')}</div>;
     const operateDom = () => <div class='table-column-item' />;
     const noticeProgress = () => <div class='table-column-item'>{this.$t('通知 & 流程')}</div>;
+    const dispatchProcessDom = () => <div class='table-column-item'>{this.$t('AI / 噪声')}</div>;
     const levelTag = () => <div class='table-column-item'>{this.$t('等级 & 标签')}</div>;
 
     this.tableColumns = [
@@ -442,6 +455,13 @@ export default class AlarmDispatchConfig extends tsc<object> {
         class: 'progress-action-th',
         width: 120,
         show: !this.mergeConfig.noticeProgress,
+      },
+      {
+        id: EColumn.dispatchProcess,
+        content: dispatchProcessDom,
+        class: 'dispatch-process-th',
+        width: 140,
+        show: true,
       },
       {
         id: EColumn.levelTag,
@@ -704,6 +724,12 @@ export default class AlarmDispatchConfig extends tsc<object> {
         this.validateAlarmGroup(this.tableData[this.currentIndex]);
         this.filed = null;
         break;
+      case 'dispatchProcess':
+        this.tableData[this.currentIndex].applyDispatchConfigForm(value);
+        this.handleDiffRuleItemChange(this.tableData[this.currentIndex], 'dispatchProcess', this.currentIndex);
+        this.validateAlarmGroup(this.tableData[this.currentIndex]);
+        this.filed = null;
+        break;
 
       case 'isEnabled':
         {
@@ -725,6 +751,54 @@ export default class AlarmDispatchConfig extends tsc<object> {
 
   getAlarmGroupNames(id: number) {
     return this.alarmGroupList.find(item => item.id === id)?.name || id;
+  }
+
+  /** 编辑 AI / 噪声 */
+  handleDispatchProcessEdit(e: Event, index: number, row: RuleData) {
+    this.removePopoverInstance();
+    this.filed = 'dispatchProcess';
+    this.currentIndex = index;
+    this.dataSource = getDispatchConfigSnapshot(row);
+    this.currentFiledElement = e.target as HTMLElement;
+    this.popoverInstance = this.$bkPopover(e.target, {
+      content: (this.$refs.dispatchConfigEdit as any).$el,
+      trigger: 'click',
+      arrow: true,
+      hideOnClick: false,
+      boundary: 'window',
+      placement: 'bottom-start',
+      theme: 'light common-monitor',
+      zIndex: 2000,
+      offset: '-15, 7',
+      onShow: () => {
+        document.addEventListener('click', this.handleClickOutSide, false);
+      },
+      onHide: () => {
+        document.removeEventListener('click', this.handleClickOutSide, false);
+      },
+    });
+    this.popoverInstance?.show(100);
+  }
+
+  handleDispatchConfigSubmit(value: IDispatchConfigFormValue) {
+    this.handleBatchEditSubmit(value);
+  }
+
+  getDispatchProcessSummary(row: RuleData) {
+    const parts: string[] = [];
+    if (row.noiseEnabled) {
+      parts.push(window.i18n.tc('噪声'));
+      const remark = (row.noiseRemark || '').trim();
+      if (remark) {
+        parts.push(remark.length > 12 ? `${remark.slice(0, 12)}...` : remark);
+      }
+    } else if (row.aiAnalysisEnabled) {
+      parts.push(window.i18n.tc('AI 分析'));
+      if (row.aiAnalysisExplicit) {
+        parts.push(window.i18n.tc('指定告警组'));
+      }
+    }
+    return parts.length ? parts.join(' · ') : this.$t('未配置');
   }
 
   /** 编辑通知 */
@@ -1148,6 +1222,9 @@ export default class AlarmDispatchConfig extends tsc<object> {
       } else if (field === 'upgradeConfig') {
         newRleData[field] = data1[field].isEnabled ? data1[field] : data1[field].isEnabled;
         newItem[field] = row[field].isEnabled ? row[field] : row[field].isEnabled;
+      } else if (field === 'dispatchProcess') {
+        newRleData[field] = getDispatchConfigSnapshot(data1);
+        newItem[field] = getDispatchConfigSnapshot(row);
       } else {
         newRleData[field] = data1[field];
         newItem[field] = row[field];
@@ -1205,7 +1282,7 @@ export default class AlarmDispatchConfig extends tsc<object> {
   judgeHasContent(row: RuleData, column: MergeColumn) {
     // 通知升级和流程合并列
     if (column === 'noticeProgress') {
-      return row.actionId || row.upgradeConfig.isEnabled;
+      return row.actionId || row.upgradeConfig.isEnabled || row.aiAnalysisEnabled || row.noiseEnabled;
     }
     // 等级和标签合并列
     if (column === 'levelTag') {
@@ -1215,6 +1292,10 @@ export default class AlarmDispatchConfig extends tsc<object> {
 
   /** 校验告警组 */
   validateAlarmGroup(row: RuleData) {
+    if (row.allowsEmptyRuleUserGroups) {
+      row.setVerificatory('userGroups', false);
+      return;
+    }
     if (!row.userGroups.length && !row.isNullData) {
       row.setVerificatory('userGroups', true, this.$t('告警组不能为空'));
       return;
@@ -1537,6 +1618,27 @@ export default class AlarmDispatchConfig extends tsc<object> {
             onFindReplace={this.handleFindReplace}
             onSubmit={this.handleBatchEditSubmit}
           />
+          <DispatchConfigEdit
+            ref='dispatchConfigEdit'
+            alarmGroupList={this.alarmGroupList}
+            alarmGroupListLoading={this.alarmGroupListLoading}
+            bizId={this.$store.getters.bizId}
+            close={this.removePopoverInstance}
+            refreshAlarm={this.handleRefreshAlarmGroup}
+            showAlarmGroupDetail={this.handleSelcetAlarmGroup}
+            value={
+              this.filed === 'dispatchProcess' && this.dataSource
+                ? this.dataSource
+                : getDispatchConfigSnapshot({
+                    aiAnalysisEnabled: false,
+                    aiAnalysisExplicit: false,
+                    aiAnalysisUserGroups: [],
+                    noiseEnabled: false,
+                    noiseRemark: '',
+                  })
+            }
+            onSubmit={this.handleDispatchConfigSubmit}
+          />
         </div>
         {/* 调试结果 */}
         {this.showSideliner && (
@@ -1680,6 +1782,20 @@ export default class AlarmDispatchConfig extends tsc<object> {
           </div>
         );
 
+      case EColumn.dispatchProcess:
+        return (
+          <div
+            class={['table-data-row-item', 'dispatch-process-cell', { 'is-change': row.config[id] }]}
+            onClick={e => this.handleDispatchProcessEdit(e, index, row)}
+          >
+            <span
+              class='dispatch-process-summary'
+              v-bk-overflow-tips
+            >
+              {this.getDispatchProcessSummary(row)}
+            </span>
+          </div>
+        );
       case EColumn.actionId:
         return (
           <div
@@ -1688,10 +1804,12 @@ export default class AlarmDispatchConfig extends tsc<object> {
               'alarm-group-select-wrap',
               'action-id-wrap',
               { 'is-change': row.config[id] },
+              { disabled: row.noiseEnabled },
             ]}
           >
             <bk-select
               class='alarm-group-select'
+              disabled={row.noiseEnabled}
               v-model={row.actionId}
               ext-popover-cls={'alarm-group-select-process-component-pop'}
               onChange={value => {
@@ -1740,8 +1858,13 @@ export default class AlarmDispatchConfig extends tsc<object> {
       case EColumn.upgradeConfig:
         return (
           <div
-            class={['table-data-row-item', 'notify-upgrade', { 'is-change': row.config[id] }]}
-            onClick={e => this.handleNoticeEdit(e, 'notice', index, row.userGroups, row.upgradeConfig)}
+            class={[
+              'table-data-row-item',
+              'notify-upgrade',
+              { 'is-change': row.config[id] },
+              { disabled: row.noiseEnabled },
+            ]}
+            onClick={e => !row.noiseEnabled && this.handleNoticeEdit(e, 'notice', index, row.userGroups, row.upgradeConfig)}
           >
             {row.upgradeConfig?.noticeIsEnabled ? (
               <div>

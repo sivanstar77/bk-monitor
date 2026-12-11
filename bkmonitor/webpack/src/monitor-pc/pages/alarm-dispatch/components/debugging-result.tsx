@@ -191,6 +191,61 @@ export default class DebuggingResult extends tsc<IProps, IEvent> {
     window.open(url);
   }
 
+  getActionTypeLabel(type: string) {
+    const map = {
+      notice: this.$t('通知'),
+      itsm: this.$t('流程'),
+      ai_analysis: this.$t('AI 分析'),
+      noise: this.$t('噪声'),
+    };
+    return map[type] || type;
+  }
+
+  getSuppressedActionLabel(reason: string) {
+    const map = {
+      noise_won: this.$t('噪声规则优先生效'),
+      higher_priority_ordinary: this.$t('更高优先级普通动作已生效'),
+      ordinary_at_same_priority: this.$t('同优先级普通动作已生效'),
+      higher_priority_same_type: this.$t('更高优先级同类型动作已生效'),
+    };
+    return map[reason] || reason;
+  }
+
+  renderActionTypeTags(actionTypes: string[] = []) {
+    if (!actionTypes?.length) return '--';
+    return (
+      <div class='tag-column-wrap'>
+        {actionTypes.map(type => (
+          <bk-tag
+            key={type}
+            class='mr-4'
+            size='small'
+          >
+            {this.getActionTypeLabel(type)}
+          </bk-tag>
+        ))}
+      </div>
+    );
+  }
+
+  renderSuppressedTags(suppressed: string[] = []) {
+    if (!suppressed?.length) return '--';
+    return (
+      <div class='tag-column-wrap'>
+        {suppressed.map(reason => (
+          <bk-tag
+            key={reason}
+            class='mr-4'
+            size='small'
+            theme='warning'
+          >
+            {this.getSuppressedActionLabel(reason)}
+          </bk-tag>
+        ))}
+      </div>
+    );
+  }
+
   render() {
     return (
       <bk-sideslider
@@ -374,7 +429,48 @@ export default class DebuggingResult extends tsc<IProps, IEvent> {
                             prop='content'
                             show-overflow-tooltip
                           />
+                          <bk-table-column
+                            label={this.$t('生效动作')}
+                            min-width={120}
+                            scopedSlots={{
+                              default: ({ row }) => this.renderActionTypeTags(row.action_types),
+                            }}
+                          />
+                          <bk-table-column
+                            label={this.$t('被抑制动作')}
+                            min-width={140}
+                            scopedSlots={{
+                              default: ({ row }) => this.renderSuppressedTags(row.suppressed_actions),
+                            }}
+                          />
                         </bk-table>
+                      )}
+                      {!!config.suppressed_alerts?.length && (
+                        <div class='suppressed-alerts-wrap'>
+                          <div class='suppressed-alerts-title'>{this.$t('被抑制告警')}</div>
+                          {config.suppressed_alerts.map((alert, alertIndex) => (
+                            <div
+                              key={alertIndex}
+                              class='suppressed-alert-item'
+                            >
+                              <span
+                                class={`event-status status-${alert.severity}`}
+                                onClick={() => this.handleToEvent(alert.id)}
+                              >
+                                {alert.id}
+                              </span>
+                              <span class='suppressed-alert-name'>{alert.alert_name || '--'}</span>
+                              {alert.suppress_reason && (
+                                <bk-tag
+                                  size='small'
+                                  theme='warning'
+                                >
+                                  {this.getSuppressedActionLabel(alert.suppress_reason)}
+                                </bk-tag>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
                   ))}

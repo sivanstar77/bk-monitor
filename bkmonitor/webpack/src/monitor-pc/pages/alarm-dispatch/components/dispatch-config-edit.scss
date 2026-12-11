@@ -1,0 +1,56 @@
+.dispatch-config-edit-container {
+  font-family: MicrosoftYaHei;
+  color: #63656e;
+  letter-spacing: 0;
+  min-width: 360px;
+  max-width: 420px;
+
+  .dispatch-config-edit-header {
+    padding: 16px;
+    height: 30px;
+    line-height: 30px;
+    font-weight: 700;
+  }
+
+  .dispatch-config-edit-content {
+    padding: 0 16px 12px;
+
+    .section-block {
+      & + .section-block {
+        margin-top: 12px;
+      }
+    }
+
+    .section-body {
+      margin-top: 8px;
+      padding-left: 22px;
+    }
+
+    .ai-mode-group {
+      display: flex;
+      flex-direction: column;
+
+      .bk-form-radio {
+        margin-bottom: 8px;
+      }
+    }
+
+    .noise-tip {
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: #979ba5;
+    }
+
+    .ai-config-link {
+      margin-top: 8px;
+    }
+  }
+
+  .dispatch-config-edit-footer {
+    width: 100%;
+    padding: 10px 16px;
+    border-top: 1px solid #dcdee5;
+    border-radius: 2px;
+    text-align: right;
+  }
+}

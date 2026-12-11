@@ -266,9 +266,38 @@ $statusColors: #ea3635 #ff9c00 #699df4;
   }
 }
 
+.suppressed-alerts-wrap {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  background: #fafbfd;
+  border: 1px solid #dcdee5;
+  border-radius: 2px;
+
+  .suppressed-alerts-title {
+    margin-bottom: 8px;
+    font-weight: 700;
+    color: #63656e;
+  }
+
+  .suppressed-alert-item {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    line-height: 24px;
+
+    .suppressed-alert-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
 .tag-column-wrap {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
 
   // height: 59px;
   overflow: hidden;
